@@ -132,6 +132,14 @@ class WebSocketTests(unittest.IsolatedAsyncioTestCase):
         self.db.commit.assert_called_once()
         self.assertEqual(self.db.query.return_value.filter_by.return_value.first.return_value.vote, 21)
 
+    async def test_ping_is_answered_only_to_sender_without_database(self):
+        self.socket.receive_json.side_effect = [{"ping": True}]
+        with patch.object(rooms, "SessionLocal", self.session):
+            await rooms.receive_room_message(self.socket, self.room_id)
+        self.socket.send_json.assert_awaited_once_with({"type": "pong"})
+        self.peer.send_json.assert_not_awaited()
+        self.session.assert_not_called()
+
     async def test_broken_connection_does_not_prevent_other_clients_receiving_event(self):
         self.peer.send_json.side_effect = RuntimeError("connection closed")
         healthy = AsyncMock()

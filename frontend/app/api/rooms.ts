@@ -48,7 +48,6 @@ export function useRoomsApi() {
     roomId: string,
     onMessage: (room: Room) => void,
     onOpen?: () => void,
-    onClose?: () => void,
     onReaction?: (reaction: ReactionEvent) => void,
     onError?: (message: string) => void,
   ): WebSocket {
@@ -56,15 +55,13 @@ export function useRoomsApi() {
     url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
     const ws = new WebSocket(url)
     ws.onopen = () => onOpen?.()
-    ws.onclose = () => onClose?.()
-    ws.onerror = () => onError?.('Соединение с комнатой потеряно. Обновите страницу.')
     ws.onmessage = (event) => {
       try {
         const data = JSON.parse(event.data) as
-          Room | ReactionEvent | { type: 'error'; message: string }
+          Room | ReactionEvent | { type: 'error'; message: string } | { type: 'pong' }
         if ('type' in data) {
           if (data.type === 'reaction') onReaction?.(data)
-          else onError?.(data.message)
+          else if (data.type === 'error') onError?.(data.message)
           return
         }
         onMessage(data)

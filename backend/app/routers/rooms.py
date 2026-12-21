@@ -89,6 +89,9 @@ def execute_room_message(db: Session, room_id: UUID, data: dict) -> dict:
 async def receive_room_message(websocket: WebSocket, room_id: UUID):
     try:
         data = await websocket.receive_json()
+        if isinstance(data, dict) and "ping" in data:
+            await websocket.send_json({"type": "pong"})
+            return
         with SessionLocal() as db:
             event = execute_room_message(db, room_id, data)
     except (ValueError, KeyError, TypeError) as error:

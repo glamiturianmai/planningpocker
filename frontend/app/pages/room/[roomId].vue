@@ -121,6 +121,7 @@ import {
 } from 'vue'
 import { useAuthStore } from '@/entities/auth/model/use-auth-store'
 import { useRoomStore } from '@/entities/room/model/use-room-store'
+import { keepRoomConnected } from '@/entities/room/model/keep-room-connected'
 import { useRoomsApi } from '@/api/rooms'
 import type { Player, ReactionEvent, Room } from '@/api/rooms'
 import PlayerCard from '@/entities/player/ui/PlayerCard.vue'
@@ -146,6 +147,7 @@ const reactionTarget = ref<Player | null>(null)
 const reactionAnchor = shallowRef<HTMLButtonElement | null>(null)
 const reactionEffects = ref<InstanceType<typeof ReactionEffects>>()
 let ws: WebSocket | null = null
+let stopConnection: (() => void) | undefined
 let disposed = false
 const room = computed(() => roomStore.rooms.find((r) => r.id === roomId))
 const currentPlayer = computed(() =>
@@ -181,7 +183,7 @@ function receiveRoom(updatedRoom: Room) {
     closeReactionPicker()
   if (!updatedRoom.players.some((p) => p.user_id === auth.user?.id)) {
     roomStore.currentRoomId = null
-    ws?.close()
+    stopConnection?.()
     router.replace(leaving.value ? '/' : '/?removed=1')
   }
 }
@@ -246,6 +248,31 @@ function sendPlayerReaction(emoji: string) {
   if (!ws || !auth.user || !reactionTarget.value?.user_id) return
   api.sendReactionApi(ws, auth.user.id, emoji, reactionTarget.value.user_id)
 }
+function connectRoom() {
+  ws = api.connectRoomWSApi(
+    roomId,
+    receiveRoom,
+    () => {
+      connected.value = true
+      error.value = ''
+    },
+    receiveReaction,
+    (message) => {
+      error.value = message
+    },
+  )
+  return ws
+}
+function handleConnectionLost() {
+  connected.value = false
+  closeReactionPicker()
+  error.value = 'Соединение потеряно. Подключаемся снова…'
+}
+function handleRoomNotFound() {
+  connected.value = false
+  closeReactionPicker()
+  error.value = 'Комната не найдена. Вернитесь на главную.'
+}
 onMounted(async () => {
   try {
     const snapshot = await roomStore.loadRoom(roomId)
@@ -255,25 +282,10 @@ onMounted(async () => {
       await router.replace('/?removed=1')
       return
     }
-    ws = api.connectRoomWSApi(
-      roomId,
-      receiveRoom,
-      () => {
-        connected.value = true
-        error.value = ''
-      },
-      () => {
-        connected.value = false
-        closeReactionPicker()
-        if (!disposed && !leaving.value)
-          error.value =
-            'Соединение закрыто. Обновите страницу, чтобы подключиться снова.'
-      },
-      receiveReaction,
-      (message) => {
-        error.value = message
-      },
-    )
+    stopConnection = keepRoomConnected(connectRoom, {
+      onLost: handleConnectionLost,
+      onRoomNotFound: handleRoomNotFound,
+    })
   } catch {
     if (!disposed)
       error.value =
@@ -285,7 +297,7 @@ onMounted(async () => {
 onBeforeUnmount(() => {
   disposed = true
   keepReactionOpen()
-  ws?.close()
+  stopConnection?.()
 })
 </script>
 
